@@ -6,6 +6,7 @@ import {
   FileText,
   FolderUp,
   Menu,
+  GraduationCap,
   MessageSquarePlus,
   Send,
   Settings,
@@ -18,6 +19,7 @@ import { useDropzone, type DropEvent } from 'react-dropzone';
 import ReactMarkdown from 'react-markdown';
 import DocumentTree from './components/DocumentTree';
 import PasswordGate from './components/PasswordGate';
+import QuizCard from './components/QuizCard';
 import SetupDiagnostics from './components/SetupDiagnostics';
 import SettingsModal, { loadSettings } from './components/SettingsModal';
 import type {
@@ -28,6 +30,7 @@ import type {
   DocumentsResponse,
   ExtractResponse,
   Message,
+  QuizQuestion,
   UploadResponse,
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
@@ -269,7 +272,8 @@ export default function Home() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: userMessage,
-          history: messages.map(({ role, content }) => ({ role, content })), // Only send role and content, not sources
+          // Only role and content, not sources; quiz cards have no text to send
+          history: messages.filter((m) => !m.quiz).map(({ role, content }) => ({ role, content })),
           settings: settings,
           document_ids: scope,
         }),
@@ -300,6 +304,39 @@ export default function Home() {
           content: 'Sorry, I encountered an error. Please try again.',
         },
       ]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // "Quiz me": 5 questions from the ticked documents, shown as a card in the chat.
+  const handleQuiz = async () => {
+    if (isLoading || !documentsLoaded) return;
+    const ids = documents.map((d) => d.id).filter((id) => selectedDocIds.includes(id));
+    if (ids.length === 0) {
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant', content: 'Select at least one document in the sidebar to be quizzed on.' },
+      ]);
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/backend/quiz', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ document_ids: ids, chat_model: settings.chat_model }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || 'Failed to write a quiz');
+      }
+      const data: { questions: QuizQuestion[] } = await res.json();
+      setMessages((prev) => [...prev, { role: 'assistant', content: '', quiz: data.questions }]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
       setIsLoading(false);
     }
@@ -900,6 +937,14 @@ export default function Home() {
               </div>
             </div>
             <button
+              onClick={handleQuiz}
+              disabled={isLoading || !documentsLoaded}
+              className="p-2 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
+              title="Quiz me"
+            >
+              <GraduationCap className="w-5 h-5 text-slate-600" />
+            </button>
+            <button
               onClick={handleNewChat}
               className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
               title="New Chat"
@@ -953,13 +998,17 @@ export default function Home() {
                           : 'bg-white border border-slate-200'
                       } rounded-2xl px-4 py-3 shadow-sm`}
                     >
-                      <div
-                        className={`markdown-content ${
-                          msg.role === 'user' ? 'text-white' : 'text-slate-700'
-                        }`}
-                      >
-                        <ReactMarkdown>{msg.content}</ReactMarkdown>
-                      </div>
+                      {msg.quiz ? (
+                        <QuizCard questions={msg.quiz} />
+                      ) : (
+                        <div
+                          className={`markdown-content ${
+                            msg.role === 'user' ? 'text-white' : 'text-slate-700'
+                          }`}
+                        >
+                          <ReactMarkdown>{msg.content}</ReactMarkdown>
+                        </div>
+                      )}
                       {msg.sources && msg.sources.length > 0 && (
                         <div className="mt-4 pt-4 border-t border-slate-200">
                           <button

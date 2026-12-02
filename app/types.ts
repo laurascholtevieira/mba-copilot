@@ -5,6 +5,15 @@ export interface Message {
   content: string;
   sources?: Source[];
   weakMatches?: boolean; // No passage reached the minimum relevance: sources are the closest ones
+  quiz?: QuizQuestion[]; // A "Quiz me" card instead of text
+}
+
+export interface QuizQuestion {
+  question: string;
+  options: string[];
+  answer: number; // index into options
+  explanation: string;
+  source: string; // document name
 }
 
 export interface Source {
